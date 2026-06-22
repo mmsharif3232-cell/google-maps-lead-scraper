@@ -1,0 +1,447 @@
+{% extends "base.html" %}
+{% set nav_active = 'search' %}
+{% block title %}New search · Lead Scraper{% endblock %}
+{% block content %}
+
+{% if current_user and current_user.role == 'admin' and pending_jobs %}
+<section class="mb-8">
+  <div class="flex items-center gap-2 mb-3">
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Pending approvals</h2>
+    <span class="pill pill-amber">{{ pending_jobs|length }}</span>
+  </div>
+  <div class="card divide-y divide-border">
+    {% for j in pending_jobs %}
+    <div id="pending-{{ j.id }}" class="p-4 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="font-medium text-ink truncate">{{ j.query }}</div>
+        <div class="text-xs text-muted mt-0.5">
+          <span class="text-ink-2">{{ j.requested_by or 'unknown' }}</span>
+          · {{ (j.states or [])|length }} state{{ '' if (j.states or [])|length == 1 else 's' }}
+          · {{ (j.query_variants or [])|length or 1 }} variant{{ '' if ((j.query_variants or [])|length or 1) == 1 else 's' }}
+          · {{ (j.created_at or '')[:16].replace('T', ' ') }}
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button hx-post="/api/jobs/{{ j.id }}/approve" hx-target="#pending-{{ j.id }}" hx-swap="outerHTML"
+                class="btn-primary text-xs py-1.5 px-3">Approve</button>
+        <button hx-post="/api/jobs/{{ j.id }}/reject" hx-target="#pending-{{ j.id }}" hx-swap="outerHTML"
+                class="btn-ghost text-red-600 hover:bg-red-50">Reject</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<header class="mb-8">
+  <h1 class="text-2xl font-semibold tracking-tight text-ink">New search</h1>
+  <p class="text-sm text-muted mt-1">Search Google Maps across selected states, scrape emails, and export to Sheets.</p>
+</header>
+
+{% if current_user and current_user.role != 'admin' %}
+<div class="mb-6 flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-accent-soft border border-border text-ink-2 text-sm">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" class="mt-0.5 shrink-0">
+    <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+  </svg>
+  <span>Your searches are submitted as <span class="font-medium">requests</span> — they start running once an admin approves them.</span>
+</div>
+{% endif %}
+
+<form id="search-form" hx-post="/api/jobs" hx-target="#job-status" hx-swap="outerHTML" class="space-y-6">
+  <input type="hidden" name="client_id" value="{{ client_id }}" />
+
+  <!-- Primary inputs -->
+  <section class="card card-pad">
+    <div class="grid md:grid-cols-2 gap-5">
+      <label class="block">
+        <span class="label">Search query</span>
+        <input name="query" required list="gmb-categories" autocomplete="off"
+               placeholder="e.g. HVAC contractor"
+               class="field" />
+        <datalist id="gmb-categories"></datalist>
+        <span class="hint">
+          Type to filter <span id="category-count">3,968</span> Google business categories, or type any custom search.
+        </span>
+      </label>
+      <label class="block">
+        <span class="label">List name</span>
+        <input name="list_name" value="leads" class="field" />
+        <span class="hint">Used to name the output sheet and CSV.</span>
+      </label>
+    </div>
+  </section>
+
+  <!-- States map -->
+  <section class="card card-pad">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <div class="text-sm font-semibold text-ink">States</div>
+        <div class="text-xs text-muted mt-0.5"><span id="state-count">0</span> selected — click on the map</div>
+      </div>
+      <div class="flex gap-1.5">
+        <button type="button" data-region="western" class="btn-secondary">Western</button>
+        <button type="button" data-region="central" class="btn-secondary">Central</button>
+        <button type="button" data-region="eastern" class="btn-secondary">Eastern</button>
+        <button type="button" id="select-all" class="btn-secondary">All</button>
+      </div>
+    </div>
+    <div class="relative bg-canvas rounded-xl border border-border p-4">
+      <svg id="us-map" viewBox="192 9 1028 746" class="w-full h-auto"></svg>
+      <div id="state-tooltip" class="hidden absolute px-2 py-1 rounded-md bg-ink text-white text-xs pointer-events-none shadow-card"></div>
+    </div>
+    <div id="states-inputs"></div>
+  </section>
+
+  <!-- Coverage controls -->
+  <section class="card card-pad">
+    <div class="text-sm font-semibold text-ink mb-1">Coverage</div>
+    <p class="text-xs text-muted mb-4">Every city in every selected state is searched, pulling up to 100 businesses per city (the API ceiling), deduplicated by Google's unique business ID. Businesses without websites are included.</p>
+
+    <!-- Hidden defaults -->
+    <input type="hidden" name="total_limit" value="" />
+    <input type="hidden" name="zoom" value="12" />
+    <input type="hidden" name="max_reviews" value="" />
+    <input type="hidden" name="country" value="us" />
+    <input type="hidden" name="min_reviews" value="0" />
+    <input type="hidden" name="limit_per_state" value="100" />
+    <input type="hidden" name="max_cities_per_state" value="" />
+
+    <div class="space-y-3 mt-2">
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 transition cursor-pointer">
+        <input type="checkbox" name="multi_zoom" id="multi_zoom" class="mt-1 accent-accent" onchange="updateCostEstimate()" />
+        <div class="flex-1">
+          <div class="text-sm font-medium text-ink">Multi-zoom scan</div>
+          <div class="text-xs text-muted mt-0.5">Search each city at zooms 12, 14, 16. Google ranks differently per zoom, so this adds ~+25% unique results. 3× API calls.</div>
+        </div>
+      </label>
+
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 transition cursor-pointer">
+        <input type="checkbox" name="adaptive_grid" id="adaptive_grid" class="mt-1 accent-accent" onchange="updateCostEstimate()" />
+        <div class="flex-1">
+          <div class="text-sm font-medium text-ink">Adaptive grid <span class="text-muted-2 font-normal text-xs ml-1">— breaks the 100-cap</span></div>
+          <div class="text-xs text-muted mt-0.5">When a city's search returns 100 results (we hit the cap), automatically subdivide into 4 quadrants and recurse. Rural towns cost +0; dense metros (NYC, LA) spend ~5–20 extra calls.</div>
+        </div>
+      </label>
+
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 transition cursor-pointer">
+        <input type="checkbox" name="domains_only" id="domains_only" class="mt-1 accent-accent" />
+        <div class="flex-1">
+          <div class="text-sm font-medium text-ink">Domains only <span class="text-muted-2 font-normal text-xs ml-1">— skip email scrape</span></div>
+          <div class="text-xs text-muted mt-0.5">Output one row per business (website + domain, blank email) and skip the per-site email scrape. Much faster — the Apollo-ready URL list. Enrich emails in Apollo afterwards.</div>
+        </div>
+      </label>
+
+      <div class="p-3 rounded-xl border border-border">
+        <div class="text-sm font-medium text-ink mb-1">Only this category <span class="text-muted-2 font-normal text-xs ml-1">— optional, exact Google category</span></div>
+        <input type="text" name="category_filter" placeholder="e.g. Environmental consultant" class="field" />
+        <div class="text-xs text-muted mt-1.5">A Maps search returns anything <em>related</em> (e.g. an "environmental site assessment" query also pulls geotechnical engineers, GCs, and labs). Set this to keep <strong>only</strong> businesses whose primary Google category matches it exactly. Leave blank to keep every result.</div>
+      </div>
+
+      <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 transition cursor-pointer bg-accent-soft/30">
+        <input type="checkbox" name="ai_expand" id="ai_expand" class="mt-1 accent-accent" onchange="updateCostEstimate()" checked />
+        <div class="flex-1">
+          <div class="text-sm font-medium text-ink">AI-expand query <span class="text-accent-2 font-normal text-xs ml-1">— recommended</span></div>
+          <div class="text-xs text-muted mt-0.5">e.g. "HVAC contractor" → "heating contractor", "AC installation", "furnace repair", and ~5 more. Each variant hits Google's per-query 100-result frame independently. ~8× API calls, ~3–5× unique businesses. Costs ~$0.0001 in OpenAI.</div>
+        </div>
+      </label>
+
+      <label class="block">
+        <span class="label">Custom variants <span class="text-muted-2 font-normal">— overrides AI</span></span>
+        <textarea name="custom_variants" rows="2"
+                  placeholder="HVAC repair, AC installation, furnace contractor, heating service"
+                  oninput="updateCostEstimate()"
+                  class="field"></textarea>
+        <span class="hint">Comma or newline separated.</span>
+      </label>
+    </div>
+
+    <!-- Cost estimate -->
+    <div class="mt-5 p-3 rounded-xl bg-canvas border border-border flex items-center justify-between gap-3">
+      <div class="text-xs text-muted">Estimated</div>
+      <div class="flex-1 text-right text-sm">
+        <span id="cost-number" class="text-muted-2">select a state above</span>
+        <span id="cost-detail" class="block text-xs text-muted-2 mt-0.5"></span>
+      </div>
+    </div>
+
+    <!-- Advanced -->
+    <details class="mt-3">
+      <summary class="flex items-center gap-2 py-2 text-sm text-muted hover:text-ink-2">
+        <span class="caret text-muted-2">▸</span>
+        <span class="font-medium">Advanced</span>
+      </summary>
+      <div class="grid md:grid-cols-3 gap-4 mt-3 p-4 border border-border rounded-xl bg-canvas">
+        <label class="block">
+          <span class="label">Per-city results <span class="text-muted-2 font-normal">— API cap ~108</span></span>
+          <input type="number" value="100" min="1" max="108"
+                 oninput="document.querySelector('input[name=limit_per_state]').value=this.value"
+                 class="field" />
+        </label>
+        <label class="block">
+          <span class="label">Max cities / state <span class="text-muted-2 font-normal">— blank = every city</span></span>
+          <input type="number" placeholder="every city" min="1"
+                 oninput="document.querySelector('input[name=max_cities_per_state]').value=this.value"
+                 class="field" />
+        </label>
+        <label class="block">
+          <span class="label">Min reviews</span>
+          <input type="number" value="0" min="0"
+                 oninput="document.querySelector('input[name=min_reviews]').value=this.value"
+                 class="field" />
+        </label>
+        <label class="block">
+          <span class="label">Max reviews</span>
+          <input type="number" placeholder="∞"
+                 oninput="document.querySelector('input[name=max_reviews]').value=this.value"
+                 class="field" />
+        </label>
+        <label class="block">
+          <span class="label">Zoom</span>
+          <input type="number" value="12"
+                 oninput="document.querySelector('input[name=zoom]').value=this.value"
+                 class="field" />
+        </label>
+        <label class="block">
+          <span class="label">Country</span>
+          <input type="text" value="us"
+                 oninput="document.querySelector('input[name=country]').value=this.value"
+                 class="field" />
+        </label>
+      </div>
+    </details>
+  </section>
+
+  <button type="submit" class="btn-primary w-full justify-center py-3.5 text-base">
+    Start search
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7l7 7-7 7"/></svg>
+  </button>
+</form>
+
+<section class="mt-10">
+  <h2 class="text-xs font-semibold uppercase tracking-wider text-muted mb-3">Active jobs</h2>
+  <div id="job-status" class="card card-pad space-y-3">
+    {% if active_jobs %}
+      {% for j in active_jobs %}
+        <div hx-get="/api/jobs/{{ j.id }}/status" hx-trigger="load" hx-swap="outerHTML"></div>
+      {% endfor %}
+    {% else %}
+      <div class="text-sm text-muted-2 text-center py-2">No jobs running. Start one above.</div>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Populate the Google Maps categories datalist from the static JSON.
+// 98KB downloads once, browser-cached on subsequent loads.
+(function loadCategories() {
+  fetch("/static/gmb_categories.json", { cache: "force-cache" })
+    .then((r) => r.json())
+    .then((cats) => {
+      const dl = document.getElementById("gmb-categories");
+      const frag = document.createDocumentFragment();
+      cats.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c;
+        frag.appendChild(o);
+      });
+      dl.appendChild(frag);
+      const counter = document.getElementById("category-count");
+      if (counter) counter.textContent = cats.length.toLocaleString();
+    })
+    .catch(() => {});
+})();
+</script>
+
+<script>
+// Cost estimator
+function updateCostEstimate() {
+  const stateCount = parseInt(document.getElementById("state-count").textContent || "0", 10);
+  const avgCities = 600;
+  const cities = stateCount * avgCities;
+  const multiZoom = document.getElementById("multi_zoom").checked ? 3 : 1;
+  const aiExpand = document.getElementById("ai_expand").checked;
+  const adaptive = document.getElementById("adaptive_grid").checked;
+  const customRaw = (document.querySelector("textarea[name=custom_variants]").value || "").trim();
+  const customCount = customRaw ? customRaw.split(/[\n,]/).filter(s => s.trim()).length + 1 : 0;
+  const variants = customCount > 0 ? customCount : (aiExpand ? 8 : 1);
+  const adaptiveMult = adaptive ? 1.75 : 1;
+  const total = Math.round(cities * variants * multiZoom * adaptiveMult);
+  // Two real cost centers:
+  //  1. Maps API phase  — parallelized @ MAPS_PARALLELISM req/sec (default 5)
+  //  2. Email scrape    — Cloudflare /markdown @ ~4s avg across 8 threads
+  //                       Roughly 30% of API calls become unique businesses
+  //                       after dedup, ~80% of those have websites.
+  const mapsRate = 5; // matches default MAPS_PARALLELISM (token bucket cap)
+  const mapsSeconds = total / mapsRate;
+  const uniqueBiz = total * 0.30;
+  const sitesToScrape = uniqueBiz * 0.80;
+  const emailSeconds = (sitesToScrape * 4) / 8;
+  const seconds = mapsSeconds + emailSeconds;
+  const hours = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const timeStr = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+
+  const el = document.getElementById("cost-number");
+  const detail = document.getElementById("cost-detail");
+  if (!el) return;
+  if (stateCount === 0) {
+    el.textContent = "select a state above";
+    el.className = "text-muted-2";
+    detail.textContent = "";
+    return;
+  }
+  el.innerHTML = `<span class="font-semibold text-ink">${total.toLocaleString()}</span> <span class="text-muted">calls · ~${timeStr}</span>`;
+  let parts = [`${stateCount} state${stateCount===1?'':'s'}`, `~${avgCities} cities`, `${variants} variant${variants===1?'':'s'}`, `${multiZoom} zoom${multiZoom===1?'':'s'}`];
+  if (adaptive) parts.push("adaptive ×1.75");
+  detail.textContent = parts.join(" · ");
+}
+(function () {
+  const c = document.getElementById("state-count");
+  if (!c) return;
+  new MutationObserver(updateCostEstimate).observe(c, { childList: true, characterData: true, subtree: true });
+  updateCostEstimate();
+})();
+</script>
+
+<script>
+// US map: render states + selection logic
+(function () {
+  const svg = document.getElementById("us-map");
+  const tooltip = document.getElementById("state-tooltip");
+  const inputs = document.getElementById("states-inputs");
+  const stateCount = document.getElementById("state-count");
+
+  const selected = new Set();
+  const stateGroups = {};
+
+  function refreshSelectionInputs() {
+    inputs.innerHTML = "";
+    selected.forEach((abbr) => {
+      const name = (window.US_STATES[abbr] || {}).name;
+      if (!name) return;
+      const inp = document.createElement("input");
+      inp.type = "hidden";
+      inp.name = "states";
+      inp.value = name;
+      inputs.appendChild(inp);
+    });
+    stateCount.textContent = String(selected.size);
+  }
+
+  function toggleState(abbr) {
+    if (!stateGroups[abbr]) return;
+    if (selected.has(abbr)) {
+      selected.delete(abbr);
+      stateGroups[abbr].classList.remove("state-selected");
+    } else {
+      selected.add(abbr);
+      stateGroups[abbr].classList.add("state-selected");
+    }
+    refreshSelectionInputs();
+  }
+
+  function selectMany(abbrList, force) {
+    abbrList.forEach((abbr) => {
+      if (!stateGroups[abbr]) return;
+      if (force === "on") {
+        if (!selected.has(abbr)) toggleState(abbr);
+      } else if (force === "off") {
+        if (selected.has(abbr)) toggleState(abbr);
+      } else {
+        toggleState(abbr);
+      }
+    });
+  }
+
+  function renderMap() {
+    if (!window.US_STATES_READY) return;
+    svg.innerHTML = "";
+    Object.entries(window.US_STATES).forEach(([abbr, info]) => {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", info.path);
+      path.setAttribute("class", "state-default");
+      path.setAttribute("data-abbr", abbr);
+      path.style.cursor = "pointer";
+      path.addEventListener("click", () => toggleState(abbr));
+      path.addEventListener("mouseenter", () => {
+        tooltip.textContent = info.name;
+        tooltip.classList.remove("hidden");
+      });
+      path.addEventListener("mousemove", (e) => {
+        const rect = svg.getBoundingClientRect();
+        tooltip.style.left = (e.clientX - rect.left + 10) + "px";
+        tooltip.style.top = (e.clientY - rect.top + 10) + "px";
+      });
+      path.addEventListener("mouseleave", () => tooltip.classList.add("hidden"));
+      svg.appendChild(path);
+      stateGroups[abbr] = path;
+    });
+  }
+
+  if (window.US_STATES_READY) renderMap();
+  else window.addEventListener("us-states-ready", renderMap);
+
+  document.querySelectorAll("[data-region]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const list = window.US_REGIONS[btn.dataset.region] || [];
+      selectMany(list, "on");
+    });
+  });
+  document.getElementById("select-all").addEventListener("click", () => {
+    const all = Object.keys(window.US_STATES);
+    const allSelected = all.every((a) => selected.has(a));
+    selectMany(all, allSelected ? "off" : "on");
+  });
+
+  // Live job-progress polling for the active map highlights
+  const dots = new Map();
+  function findActiveJobId() {
+    const el = document.querySelector("#job-status [hx-get*='/api/jobs/']");
+    if (!el) return null;
+    const m = el.getAttribute("hx-get").match(/\/api\/jobs\/([^/]+)\/status/);
+    return m ? m[1] : null;
+  }
+  function poll() {
+    const id = findActiveJobId();
+    if (!id) return;
+    fetch(`/api/jobs/${id}/map`).then((r) => r.json()).then((data) => {
+      const doneStates = data.done_states || [];
+      const activeState = data.active_state;
+      Object.entries(stateGroups).forEach(([abbr, path]) => {
+        path.classList.remove("state-active-border", "state-done-border");
+      });
+      doneStates.forEach((name) => {
+        const abbr = window.STATE_NAME_TO_ABBR[name];
+        if (abbr && stateGroups[abbr]) stateGroups[abbr].classList.add("state-done-border");
+      });
+      if (activeState) {
+        const abbr = window.STATE_NAME_TO_ABBR[activeState];
+        if (abbr && stateGroups[abbr]) {
+          stateGroups[abbr].classList.remove("state-done-border");
+          stateGroups[abbr].classList.add("state-active-border");
+        }
+      }
+      (data.cities || []).forEach((c) => {
+        const key = `${c.state}|${c.city}`;
+        if (dots.has(key)) return;
+        const pt = window.projectLatLng(c.lat, c.lng);
+        if (!pt) return;
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", pt.x);
+        circle.setAttribute("cy", pt.y);
+        circle.setAttribute("r", 3);
+        circle.setAttribute("class", "city-dot-done");
+        svg.appendChild(circle);
+        dots.set(key, circle);
+      });
+    }).catch(() => {});
+  }
+  setInterval(poll, 3000);
+
+  window.addEventListener("us-states-ready", refreshSelectionInputs);
+})();
+</script>
+{% endblock %}

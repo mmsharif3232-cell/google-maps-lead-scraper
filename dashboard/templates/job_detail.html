@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% set nav_active = 'history' %}
+{% block title %}{{ job.query }} · Lead Scraper{% endblock %}
+{% block content %}
+
+<a href="/history?client={{ client_id }}" class="btn-ghost mb-3 -ml-2">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+  </svg>
+  Back to history
+</a>
+
+<header class="flex items-start justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">{{ job.query }}</h1>
+    <div class="text-sm text-muted mt-1 flex items-center gap-3">
+      <span>{{ job.list_name }}</span>
+      <span class="text-muted-2">·</span>
+      <span>{{ (job.created_at or '')[:16].replace('T', ' ') }}</span>
+      <span class="text-muted-2">·</span>
+      {% set pill_cls = {
+        'completed': 'pill-emerald',
+        'running':   'pill-cyan',
+        'cancelling':'pill-amber',
+        'queued':    'pill-amber',
+        'pending':   'pill-amber',
+        'pausing':   'pill-amber',
+        'paused':    'pill-zinc',
+        'cancelled': 'pill-zinc',
+        'rejected':  'pill-red',
+        'failed':    'pill-red',
+      }.get(job.status, 'pill-zinc') %}
+      <span class="pill pill-dot {{ pill_cls }}">{{ job.status }}</span>
+      {% if current_user and current_user.role == 'admin' and job.requested_by %}
+        <span class="text-muted-2">·</span>
+        <span>requested by {{ job.requested_by }}</span>
+      {% endif %}
+    </div>
+    {% if job.error_message %}
+      <div class="mt-2 inline-flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs max-w-2xl">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mt-0.5 shrink-0">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M5.07 19h13.86a2 2 0 001.74-3l-6.93-12a2 2 0 00-3.48 0L3.33 16a2 2 0 001.74 3z"/>
+        </svg>
+        {{ job.error_message }}
+      </div>
+    {% endif %}
+  </div>
+  <div class="flex gap-2 shrink-0">
+    {% if job.sheet_url %}
+      <a href="{{ job.sheet_url }}" target="_blank" class="btn-primary">
+        Open Sheet
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-7 7M5 5h6v2H7v10h10v-4h2v6H5z"/>
+        </svg>
+      </a>
+    {% endif %}
+    {% if job.filtered_sheet_url %}
+      <a href="{{ job.filtered_sheet_url }}" target="_blank" class="btn-secondary">
+        Filtered Sheet
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-7 7M5 5h6v2H7v10h10v-4h2v6H5z"/>
+        </svg>
+      </a>
+    {% endif %}
+  </div>
+</header>
+
+{% if job.status in ['running', 'queued', 'cancelling', 'pausing', 'paused'] %}
+<!-- Live status + controls — loads the status block which self-polls and
+     morph-swaps (smooth, no flicker). Pause/Stop/Resume live inside it. -->
+<div class="card card-pad mb-6">
+  <div hx-get="/api/jobs/{{ job.id }}/status" hx-trigger="load" hx-swap="outerHTML"></div>
+</div>
+{% endif %}
+
+{% if job.status == 'pending' %}
+  {% if current_user and current_user.role == 'admin' %}
+  <div id="job-status-{{ job.id }}" class="card card-pad mb-6 flex items-center justify-between gap-3">
+    <div class="text-sm text-ink-2">
+      Requested by <span class="font-medium text-ink">{{ job.requested_by or 'unknown' }}</span> — approve to start the scrape.
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <button hx-post="/api/jobs/{{ job.id }}/approve" hx-target="#job-status-{{ job.id }}" hx-swap="outerHTML"
+              class="btn-primary text-sm">Approve &amp; run</button>
+      <button hx-post="/api/jobs/{{ job.id }}/reject" hx-target="#job-status-{{ job.id }}" hx-swap="outerHTML"
+              class="btn-ghost text-red-600 hover:bg-red-50">Reject</button>
+    </div>
+  </div>
+  {% else %}
+  <div class="card card-pad mb-6 flex items-center gap-2.5 text-sm text-ink-2">
+    <span class="pill pill-dot pill-amber">pending</span>
+    This request is waiting for an admin to approve it before it runs.
+  </div>
+  {% endif %}
+{% endif %}
+
+<!-- Live stats grid — counters read straight from the sheet, cached 30s,
+     auto-refreshing via htmx every 20s while the job is running. -->
+{% set running = job.status in ['running', 'queued', 'cancelling'] %}
+<section id="sheet-stats"
+         {% if running %}hx-get="/api/jobs/{{ job.id }}/sheet-stats" hx-trigger="every 20s" hx-swap="outerHTML"{% endif %}
+         class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+  {% if sheet_stats %}
+    {% set total = sheet_stats.leads if sheet_stats.leads > 0 else 1 %}
+    <div class="card card-pad">
+      <div class="text-xs text-muted">Leads</div>
+      <div class="text-2xl font-semibold tabular-nums text-ink mt-1">{{ "{:,}".format(sheet_stats.leads) }}</div>
+    </div>
+    <div class="card card-pad">
+      <div class="text-xs text-muted">With email</div>
+      <div class="text-2xl font-semibold tabular-nums text-emerald-600 mt-1">{{ "{:,}".format(sheet_stats.emails) }}</div>
+      <div class="text-xs text-muted-2 mt-0.5">{{ 100 * sheet_stats.emails // total }}%</div>
+    </div>
+    <div class="card card-pad">
+      <div class="text-xs text-muted">With phone</div>
+      <div class="text-2xl font-semibold tabular-nums text-ink mt-1">{{ "{:,}".format(sheet_stats.phones) }}</div>
+      <div class="text-xs text-muted-2 mt-0.5">{{ 100 * sheet_stats.phones // total }}%</div>
+    </div>
+    <div class="card card-pad">
+      <div class="text-xs text-muted">With website</div>
+      <div class="text-2xl font-semibold tabular-nums text-ink mt-1">{{ "{:,}".format(sheet_stats.websites) }}</div>
+      <div class="text-xs text-muted-2 mt-0.5">{{ 100 * sheet_stats.websites // total }}%</div>
+    </div>
+  {% else %}
+    <div class="card card-pad col-span-2 md:col-span-4 text-sm text-muted-2 text-center">
+      Stats unavailable — sheet not yet created.
+    </div>
+  {% endif %}
+</section>
+
+<!-- Secondary stats — context for the scrape itself -->
+<section class="grid grid-cols-3 gap-3 mb-6">
+  <div class="card card-pad">
+    <div class="text-xs text-muted">States</div>
+    <div class="text-lg font-semibold tabular-nums text-ink-2 mt-1">{{ (job.states or []) | length }}</div>
+  </div>
+  <div class="card card-pad">
+    <div class="text-xs text-muted">Cities scraped</div>
+    <div class="text-lg font-semibold tabular-nums text-ink-2 mt-1">{{ (job.scraped_cities or []) | length }}</div>
+  </div>
+  <div class="card card-pad">
+    <div class="text-xs text-muted">Status</div>
+    <div class="text-lg font-semibold capitalize text-ink-2 mt-1">{{ job.status }}</div>
+  </div>
+</section>
+
+<!-- Coverage map -->
+<section class="card card-pad mb-6">
+  <div class="text-sm font-semibold text-ink mb-3">Scraped coverage</div>
+  <div class="relative bg-canvas rounded-xl border border-border p-4">
+    <svg id="us-map" viewBox="192 9 1028 746" class="w-full h-auto"></svg>
+    <div id="city-tooltip" class="hidden absolute px-2 py-1 rounded-md bg-ink text-white text-xs pointer-events-none shadow-card"></div>
+  </div>
+</section>
+
+{% if job.sheet_id and job.status in ['completed', 'cancelled'] %}
+<!-- Filter & Export -->
+<section class="card card-pad">
+  <div class="text-sm font-semibold text-ink mb-1">Filter &amp; export</div>
+  <p class="text-xs text-muted mb-4">Dedupe, drop role-based emails, verify, and write a clean sheet for outreach.</p>
+
+  <form hx-post="/api/jobs/{{ job.id }}/filter-export" hx-target="#filter-target" hx-swap="innerHTML"
+        class="grid md:grid-cols-2 gap-4">
+    <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 cursor-pointer">
+      <input type="checkbox" name="personal_only" checked class="mt-0.5 accent-accent" />
+      <div>
+        <div class="text-sm font-medium text-ink">Personal emails only</div>
+        <div class="text-xs text-muted mt-0.5">Drop info@, support@, sales@, etc.</div>
+      </div>
+    </label>
+    <label class="flex items-start gap-3 p-3 rounded-xl border border-border hover:border-border-2 cursor-pointer">
+      <input type="checkbox" name="verify" class="mt-0.5 accent-accent" />
+      <div>
+        <div class="text-sm font-medium text-ink">Verify emails</div>
+        <div class="text-xs text-muted mt-0.5">Million Verifier + OmniVerifier catch-all.</div>
+      </div>
+    </label>
+
+    <label class="block">
+      <span class="label">Max emails per company</span>
+      <input type="number" name="max_per_company" value="1" min="0" class="field" />
+    </label>
+
+    <label class="block">
+      <span class="label">Destination folder</span>
+      <select name="destination_folder" id="dest-folder" class="field"
+              onchange="document.getElementById('custom-folder-row').style.display = this.value === '__custom__' ? 'block' : 'none'">
+        {% for c in clients %}
+          <option value="{{ c.filtered_drive_folder_name }}">
+            {{ c.name }} — {{ c.filtered_drive_folder_name }}
+          </option>
+        {% endfor %}
+        <option value="__custom__">Custom folder…</option>
+      </select>
+    </label>
+
+    <label class="block md:col-span-2" id="custom-folder-row" style="display:none">
+      <span class="label">Custom folder name</span>
+      <input type="text" name="custom_folder" placeholder="My Custom Filtered Leads" class="field" />
+    </label>
+
+    <div class="md:col-span-2">
+      <button type="submit" class="btn-primary w-full justify-center py-3">
+        Filter &amp; export
+      </button>
+    </div>
+  </form>
+  <div id="filter-target" class="mt-4">
+    {% if job.filter_status == 'running' %}
+      <div hx-get="/api/jobs/{{ job.id }}/filter-status" hx-trigger="load, every 2s" hx-swap="outerHTML"></div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const svg = document.getElementById("us-map");
+  const tip = document.getElementById("city-tooltip");
+  const cities = {{ scraped_cities_json|safe }};
+
+  function render() {
+    if (!window.US_STATES_READY) return;
+    svg.innerHTML = "";
+    const stateNames = new Set(cities.map((c) => c.state).filter(Boolean));
+    Object.entries(window.US_STATES).forEach(([abbr, info]) => {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", info.path);
+      const cls = ["state-default"];
+      if (stateNames.has(info.name)) cls.push("state-done-border");
+      path.setAttribute("class", cls.join(" "));
+      svg.appendChild(path);
+    });
+    cities.forEach((c) => {
+      const pt = window.projectLatLng(c.lat, c.lng);
+      if (!pt) return;
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", pt.x);
+      circle.setAttribute("cy", pt.y);
+      circle.setAttribute("r", 3);
+      circle.setAttribute("class", "city-dot-done");
+      circle.style.cursor = "pointer";
+      circle.addEventListener("mouseenter", () => {
+        tip.textContent = `${c.city}, ${c.state}`;
+        tip.classList.remove("hidden");
+        circle.setAttribute("r", 5);
+      });
+      circle.addEventListener("mousemove", (e) => {
+        const rect = svg.getBoundingClientRect();
+        tip.style.left = (e.clientX - rect.left + 10) + "px";
+        tip.style.top = (e.clientY - rect.top + 10) + "px";
+      });
+      circle.addEventListener("mouseleave", () => {
+        tip.classList.add("hidden");
+        circle.setAttribute("r", 3);
+      });
+      svg.appendChild(circle);
+    });
+  }
+  if (window.US_STATES_READY) render();
+  else window.addEventListener("us-states-ready", render);
+})();
+</script>
+{% endblock %}

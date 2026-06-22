@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% set nav_active = 'team' %}
+{% block title %}Team · Lead Scraper{% endblock %}
+{% block content %}
+
+<header class="mb-6">
+  <h1 class="text-2xl font-semibold tracking-tight text-ink">Team</h1>
+  <p class="text-sm text-muted mt-1">
+    Members can submit search requests. Requests run only after an admin approves them.
+  </p>
+</header>
+
+<!-- Add member -->
+<section class="card card-pad mb-8">
+  <div class="text-sm font-semibold text-ink mb-4">Add a team member</div>
+  <form method="post" action="/api/users" class="grid md:grid-cols-2 gap-4">
+    <label class="block">
+      <span class="label">Name</span>
+      <input name="name" placeholder="Jane Doe" class="field" />
+    </label>
+    <label class="block">
+      <span class="label">Username</span>
+      <input type="text" name="email" required placeholder="e.g. jane" class="field" />
+      <span class="hint">They sign in with this username.</span>
+    </label>
+    <label class="block">
+      <span class="label">Temporary password</span>
+      <input type="text" name="password" required placeholder="set a starting password" class="field" />
+      <span class="hint">Share this with them; they sign in with it.</span>
+    </label>
+    <label class="block">
+      <span class="label">Role</span>
+      <select name="role" class="field">
+        <option value="member">Member — submits requests</option>
+        <option value="admin">Admin — approves &amp; runs</option>
+      </select>
+    </label>
+    <div class="md:col-span-2">
+      <button type="submit" class="btn-primary">Add member</button>
+    </div>
+  </form>
+</section>
+
+<!-- Members table -->
+<div class="card overflow-hidden">
+  {% if users %}
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Username</th>
+        <th>Role</th>
+        <th>Status</th>
+        <th>Added</th>
+        <th class="text-right">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+        <tr>
+          <td class="font-medium text-ink">{{ u.name or '—' }}</td>
+          <td class="text-muted">{{ u.email }}</td>
+          <td>
+            <span class="pill {{ 'pill-cyan' if u.role == 'admin' else 'pill-zinc' }}">{{ u.role }}</span>
+          </td>
+          <td>
+            {% if u.active %}
+              <span class="pill pill-dot pill-emerald">active</span>
+            {% else %}
+              <span class="pill pill-dot pill-zinc">disabled</span>
+            {% endif %}
+          </td>
+          <td class="text-xs text-muted">{{ (u.created_at or '')[:10] }}</td>
+          <td>
+            <div class="flex items-center justify-end gap-1.5">
+              {% if u.email == current_user.email %}
+                <span class="text-xs text-muted-2">you</span>
+              {% else %}
+                {% if u.active %}
+                  <form method="post" action="/api/users/{{ u.id }}/active" class="inline">
+                    <input type="hidden" name="active" value="false" />
+                    <button class="btn-ghost text-amber-700 hover:bg-amber-50">Disable</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="/api/users/{{ u.id }}/active" class="inline">
+                    <input type="hidden" name="active" value="true" />
+                    <button class="btn-ghost text-emerald-700 hover:bg-emerald-50">Enable</button>
+                  </form>
+                {% endif %}
+                <form method="post" action="/api/users/{{ u.id }}/delete" class="inline"
+                      onsubmit="return confirm('Delete {{ u.email }}? This cannot be undone.')">
+                  <button class="btn-ghost text-red-600 hover:bg-red-50">Delete</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="px-6 py-12 text-center text-sm text-muted">No team members yet.</div>
+  {% endif %}
+</div>
+
+{% endblock %}

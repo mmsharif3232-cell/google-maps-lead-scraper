@@ -1,0 +1,17 @@
+.env
+credentials.json
+client_secret.json
+token.json
+scripts/output/
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+env/
+node_modules/
+.vercel/
+.DS_Store
+*.log
+.cache/
+# us_cities.json is needed at runtime — ship it in the repo.

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in · Lead Scraper</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        canvas: "#fafaf9", surface: "#ffffff", border: "#e7e5e4",
+        ink: "#18181b", "ink-2": "#3f3f46", muted: "#71717a", "muted-2": "#a1a1aa",
+        accent: "#6366f1", "accent-2": "#4f46e5", "accent-soft": "#eef2ff",
+      }, fontFamily: { sans: ['Inter','ui-sans-serif','system-ui','sans-serif'] } } },
+    };
+  </script>
+  <style>
+    html, body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: #fafaf9; color: #18181b;
+      -webkit-font-smoothing: antialiased; letter-spacing: -0.005em;
+    }
+    .field {
+      width: 100%; background: #fff; border: 1px solid #e7e5e4; border-radius: 10px;
+      padding: 11px 13px; font-size: 14px; color: #18181b;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .field:focus { outline: none; border-color: #a5b4fc; box-shadow: 0 0 0 4px rgba(99,102,241,0.12); }
+    .field::placeholder { color: #a1a1aa; }
+    .label { display:block; font-size:12px; font-weight:500; color:#52525b; margin-bottom:6px; }
+    .btn-primary {
+      display:inline-flex; align-items:center; justify-content:center; gap:8px;
+      width:100%; padding:12px 18px; border-radius:10px;
+      background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+      color:#fff; font-weight:500; font-size:14px; border:none; cursor:pointer;
+      box-shadow: 0 1px 2px rgba(79,70,229,0.16), 0 4px 12px rgba(79,70,229,0.12);
+      transition: filter .12s ease, transform .12s ease;
+    }
+    .btn-primary:hover { filter: brightness(1.05); }
+    .btn-primary:active { transform: translateY(1px); }
+  </style>
+</head>
+<body>
+  <div class="min-h-screen flex items-center justify-center px-4">
+    <div class="w-full max-w-sm">
+      <div class="flex items-center justify-center gap-2.5 mb-6">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-accent to-accent-2 flex items-center justify-center text-white font-semibold">L</div>
+        <div class="text-base font-semibold text-ink">Lead Scraper</div>
+      </div>
+
+      <div class="bg-surface border border-border rounded-2xl shadow-sm p-7">
+        <h1 class="text-lg font-semibold text-ink">Sign in</h1>
+        <p class="text-sm text-muted mt-1 mb-5">Enter your team credentials to continue.</p>
+
+        {% if error %}
+        <div class="mb-4 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+          {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="post" action="/login" class="space-y-4">
+          <label class="block">
+            <span class="label">Username</span>
+            <input type="text" name="email" required autofocus autocomplete="username"
+                   placeholder="your username" class="field" />
+          </label>
+          <label class="block">
+            <span class="label">Password</span>
+            <input type="password" name="password" required autocomplete="current-password"
+                   placeholder="••••••••" class="field" />
+          </label>
+          <button type="submit" class="btn-primary">Sign in</button>
+        </form>
+      </div>
+
+      <p class="text-center text-xs text-muted-2 mt-5">
+        Need access? Ask your admin to create an account for you.
+      </p>
+    </div>
+  </div>
+</body>
+</html>

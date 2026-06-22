@@ -1,0 +1,16 @@
+# Nixpacks build config for Railway.
+# Pins Python 3.12 — Nixpacks' current stable Python for which all our
+# dependencies have prebuilt wheels.
+
+[phases.setup]
+nixPkgs = ["python312", "gcc"]
+
+[phases.install]
+cmds = [
+  "python -m venv /opt/venv",
+  ". /opt/venv/bin/activate && pip install --upgrade pip",
+  ". /opt/venv/bin/activate && pip install -r requirements.txt"
+]
+
+[start]
+cmd = ". /opt/venv/bin/activate && python worker.py"

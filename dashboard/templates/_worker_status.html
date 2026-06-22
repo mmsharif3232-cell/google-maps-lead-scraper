@@ -1,0 +1,18 @@
+{% if ws.state == 'idle' %}
+<div class="flex items-center gap-2 px-2.5 py-2">
+  <span class="w-2 h-2 rounded-full bg-zinc-300 shrink-0"></span>
+  <span class="text-xs font-medium text-muted">Worker idle</span>
+</div>
+{% else %}
+<a href="/job/{{ ws.job_id }}" class="block px-2.5 py-2 rounded-lg hover:bg-surface-2 transition">
+  <div class="flex items-center gap-2">
+    <span class="relative flex h-2 w-2 shrink-0">
+      {% if ws.pulse %}<span class="animate-ping absolute inline-flex h-full w-full rounded-full {{ ws.dot_cls }} opacity-60"></span>{% endif %}
+      <span class="relative inline-flex rounded-full h-2 w-2 {{ ws.dot_cls }}"></span>
+    </span>
+    <span class="text-xs font-semibold {{ ws.text_cls }}">{{ ws.label }}</span>
+  </div>
+  <div class="ws-sub text-[11px] text-muted mt-1 truncate">{{ ws.sub }}</div>
+  {% if ws.age %}<div class="ws-age text-[10px] text-muted-2 mt-0.5">{{ ws.age }}</div>{% endif %}
+</a>
+{% endif %}

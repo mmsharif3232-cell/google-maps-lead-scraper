@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Lead Scraper{% endblock %}</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            // Hey-Clicky-inspired warm-off-white surface with violet accents.
+            canvas:    "#fafaf9",
+            surface:   "#ffffff",
+            "surface-2":"#f5f5f4",
+            border:    "#e7e5e4",
+            "border-2":"#d6d3d1",
+            ink:       "#18181b",
+            "ink-2":   "#3f3f46",
+            muted:     "#71717a",
+            "muted-2": "#a1a1aa",
+            accent:    "#6366f1",
+            "accent-2":"#4f46e5",
+            "accent-soft": "#eef2ff",
+          },
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+          boxShadow: {
+            soft:  '0 1px 2px rgba(24,24,27,0.04), 0 1px 3px rgba(24,24,27,0.04)',
+            card:  '0 1px 2px rgba(24,24,27,0.04), 0 4px 12px rgba(24,24,27,0.04)',
+            lift:  '0 4px 12px rgba(24,24,27,0.06), 0 12px 32px rgba(24,24,27,0.06)',
+            "ring-accent": '0 0 0 4px rgba(99,102,241,0.10)',
+          },
+          borderRadius: {
+            xl: '14px',
+            '2xl': '18px',
+          },
+        },
+      },
+    };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <script src="https://unpkg.com/htmx-ext-sse@2.2.2"></script>
+  <!-- idiomorph: morph swaps update changed nodes in place instead of
+       replacing the whole block, so polled status/progress updates don't
+       flash and the progress bar animates smoothly. -->
+  <script src="https://unpkg.com/idiomorph@0.3.0/dist/idiomorph-ext.min.js"></script>
+  <script src="/static/us-map.js?v=4"></script>
+  <style>
+    html, body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #fafaf9;
+      color: #18181b;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      font-feature-settings: 'cv11', 'ss01', 'ss03';
+      letter-spacing: -0.005em;
+    }
+
+    /* Refined input look — Apple-ish flat with focus ring. */
+    .field {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e7e5e4;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      color: #18181b;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .field:focus, .field:focus-visible {
+      outline: none;
+      border-color: #a5b4fc;
+      box-shadow: 0 0 0 4px rgba(99,102,241,0.12);
+    }
+    .field::placeholder { color: #a1a1aa; }
+    textarea.field { font-family: inherit; line-height: 1.5; }
+
+    /* Field label — small, uppercase optional, friendly */
+    .label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: #52525b;
+      margin-bottom: 6px;
+      letter-spacing: 0;
+    }
+    .hint { font-size: 12px; color: #a1a1aa; margin-top: 4px; }
+
+    /* Card surface — primary content container */
+    .card {
+      background: #ffffff;
+      border: 1px solid #e7e5e4;
+      border-radius: 14px;
+      box-shadow: 0 1px 2px rgba(24,24,27,0.04), 0 4px 12px rgba(24,24,27,0.04);
+    }
+    .card-pad { padding: 24px; }
+
+    /* Primary button — solid accent with subtle gradient + lift on hover */
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+      color: #ffffff;
+      font-weight: 500;
+      font-size: 14px;
+      box-shadow: 0 1px 2px rgba(79,70,229,0.16), 0 4px 12px rgba(79,70,229,0.12);
+      transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+      cursor: pointer;
+      border: none;
+    }
+    .btn-primary:hover { filter: brightness(1.05); box-shadow: 0 2px 4px rgba(79,70,229,0.22), 0 8px 22px rgba(79,70,229,0.18); }
+    .btn-primary:active { transform: translateY(1px); }
+
+    /* Secondary button — flat with border */
+    .btn-secondary {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #e7e5e4;
+      color: #3f3f46;
+      font-weight: 500;
+      font-size: 13px;
+      transition: background .12s ease, border-color .12s ease;
+      cursor: pointer;
+    }
+    .btn-secondary:hover { background: #f5f5f4; border-color: #d6d3d1; }
+
+    /* Ghost / link-like button */
+    .btn-ghost {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: #52525b;
+      font-weight: 500;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background .12s ease, color .12s ease;
+    }
+    .btn-ghost:hover { background: #f5f5f4; color: #18181b; }
+
+    /* Status pills */
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 500;
+      letter-spacing: 0;
+    }
+    .pill-emerald { background: #ecfdf5; color: #047857; }
+    .pill-cyan    { background: #ecfeff; color: #0e7490; }
+    .pill-amber   { background: #fffbeb; color: #b45309; }
+    .pill-red     { background: #fef2f2; color: #b91c1c; }
+    .pill-zinc    { background: #f5f5f4; color: #52525b; }
+
+    .pill-dot::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%;
+      background: currentColor; opacity: 0.8;
+    }
+
+    /* Compact worker badge (mobile top bar) — show only the dot + label. */
+    .ws-compact a, .ws-compact > div { padding: 0 !important; background: transparent !important; }
+    .ws-compact .ws-sub, .ws-compact .ws-age { display: none !important; }
+
+    /* US map state styles */
+    .state-default { fill: #f5f5f4; stroke: #d6d3d1; stroke-width: 0.75; transition: fill .15s ease; }
+    .state-default:hover { fill: #eef2ff; }
+    .state-selected {
+      fill: #c7d2fe;
+      stroke: #6366f1;
+      stroke-width: 1.5;
+    }
+    .state-active-border {
+      stroke: #f59e0b;
+      stroke-width: 1.6;
+      animation: pulse-stroke 1.4s ease-in-out infinite;
+    }
+    .state-done-border { stroke: #10b981; stroke-width: 1.4; }
+    @keyframes pulse-stroke { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.5; } }
+
+    .city-dot       { fill: #f59e0b; }
+    .city-dot-done  { fill: #10b981; }
+
+    /* Sidebar nav */
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      color: #52525b;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background .15s ease, color .15s ease;
+    }
+    .nav-item:hover { background: #f5f5f4; color: #18181b; }
+    .nav-item.active { background: #eef2ff; color: #4f46e5; }
+    .nav-item .icon { width: 18px; height: 18px; stroke-width: 1.75; }
+
+    /* Detail rows in advanced disclosure */
+    details > summary { list-style: none; cursor: pointer; }
+    details > summary::-webkit-details-marker { display: none; }
+    details[open] > summary .caret { transform: rotate(90deg); }
+    .caret { transition: transform .15s ease; display: inline-block; }
+
+    /* Table */
+    table.data { width: 100%; border-collapse: separate; border-spacing: 0; }
+    table.data thead th {
+      text-align: left;
+      font-size: 11px; font-weight: 600; color: #71717a;
+      text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 12px 16px;
+      border-bottom: 1px solid #e7e5e4;
+      background: #fafaf9;
+    }
+    table.data tbody td {
+      padding: 14px 16px;
+      border-bottom: 1px solid #f5f5f4;
+      font-size: 14px; color: #27272a;
+      vertical-align: middle;
+    }
+    table.data tbody tr { transition: background .12s ease; }
+    table.data tbody tr:hover { background: #fafaf9; cursor: pointer; }
+    table.data tbody tr:last-child td { border-bottom: none; }
+  </style>
+</head>
+<body hx-ext="morph">
+  <div class="flex min-h-screen">
+    <!-- Sidebar nav -->
+    <aside class="w-60 shrink-0 border-r border-border bg-canvas px-4 py-6 hidden md:flex md:flex-col">
+      <div class="px-2 mb-6">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent-2 flex items-center justify-center text-white font-semibold text-sm">L</div>
+          <div>
+            <div class="text-sm font-semibold text-ink">Lead Scraper</div>
+            <div class="text-[11px] text-muted">Google Maps</div>
+          </div>
+        </div>
+      </div>
+
+      {% if current_user %}
+      <div class="px-2 mb-5">
+        <div class="rounded-xl border border-border bg-surface/70 shadow-soft"
+             hx-get="/api/worker/status"
+             hx-trigger="load, every 20s"
+             hx-swap="morph:innerHTML">
+          <div class="flex items-center gap-2 px-2.5 py-2">
+            <span class="w-2 h-2 rounded-full bg-zinc-300 animate-pulse shrink-0"></span>
+            <span class="text-xs font-medium text-muted">Checking worker…</span>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      <nav class="space-y-0.5 flex-1">
+        {% set nav_active = nav_active|default('search') %}
+        <a href="/?client={{ client_id|default('default') }}" class="nav-item {% if nav_active == 'search' %}active{% endif %}">
+          <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 110-16 8 8 0 010 16z"/></svg>
+          New search
+        </a>
+        <a href="/history?client={{ client_id|default('default') }}" class="nav-item {% if nav_active == 'history' %}active{% endif %}">
+          <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          History
+        </a>
+        {% if current_user and current_user.role == 'admin' %}
+        <a href="/team" class="nav-item {% if nav_active == 'team' %}active{% endif %}">
+          <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-1a4 4 0 00-4-4h-1m-6 5H2v-1a4 4 0 014-4h4a4 4 0 014 4v1zm-1-9a3 3 0 11-6 0 3 3 0 016 0zm8-1a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"/></svg>
+          Team
+        </a>
+        {% endif %}
+      </nav>
+
+      <div class="border-t border-border pt-4 mt-4">
+        <label class="label">Client</label>
+        <select onchange="const u=new URL(window.location);u.searchParams.set('client',this.value);window.location=u"
+                class="field text-sm">
+          {% for c in clients %}
+            <option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {% if current_user %}
+      <div class="border-t border-border pt-4 mt-4">
+        <div class="flex items-center gap-2.5 px-1">
+          <div class="w-8 h-8 rounded-full bg-accent-soft text-accent-2 flex items-center justify-center text-sm font-semibold shrink-0">
+            {{ (current_user.name or current_user.email)[:1]|upper }}
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-medium text-ink truncate">{{ current_user.name or current_user.email }}</div>
+            <div class="text-[11px] text-muted capitalize">{{ current_user.role }}</div>
+          </div>
+        </div>
+        <a href="/logout" class="nav-item mt-2 text-muted">
+          <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          Log out
+        </a>
+      </div>
+      {% endif %}
+    </aside>
+
+    <!-- Mobile top bar (only shows on small screens) -->
+    <header class="md:hidden fixed top-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-b border-border px-4 py-3 flex items-center gap-3">
+      <div class="w-7 h-7 rounded-md bg-gradient-to-br from-accent to-accent-2"></div>
+      <div class="text-sm font-semibold text-ink">Lead Scraper</div>
+      {% if current_user %}
+      <div class="ws-compact ml-1"
+           hx-get="/api/worker/status"
+           hx-trigger="load, every 20s"
+           hx-swap="morph:innerHTML">
+        <span class="w-2 h-2 rounded-full bg-zinc-300 animate-pulse inline-block"></span>
+      </div>
+      {% endif %}
+      <div class="ml-auto flex items-center gap-3 text-sm text-muted">
+        <a href="/?client={{ client_id|default('default') }}" class="hover:text-ink">Search</a>
+        <a href="/history?client={{ client_id|default('default') }}" class="hover:text-ink">History</a>
+        {% if current_user and current_user.role == 'admin' %}
+        <a href="/team" class="hover:text-ink">Team</a>
+        {% endif %}
+        {% if current_user %}
+        <a href="/logout" class="hover:text-ink">Log out</a>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="flex-1 px-6 md:px-10 py-8 md:py-10 max-w-6xl mx-auto md:pt-10 pt-20 w-full">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+    window.loadUSStates && window.loadUSStates();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

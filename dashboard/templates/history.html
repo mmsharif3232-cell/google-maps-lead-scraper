@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% set nav_active = 'history' %}
+{% block title %}History · Lead Scraper{% endblock %}
+{% block content %}
+
+<header class="mb-6 flex items-end justify-between">
+  <div>
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">History</h1>
+    <p class="text-sm text-muted mt-1">
+      {{ jobs|length }} job{{ '' if jobs|length == 1 else 's' }} for this client. Click any row to open.
+    </p>
+  </div>
+  <a href="/?client={{ client_id }}" class="btn-primary">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14"/>
+    </svg>
+    New search
+  </a>
+</header>
+
+<div class="card overflow-hidden">
+  {% if jobs %}
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Query</th>
+        <th>States</th>
+        <th class="text-right">Leads</th>
+        <th>Status</th>
+        {% if current_user and current_user.role == 'admin' %}<th>Requested by</th>{% endif %}
+        <th>Date</th>
+        <th>Sheet</th>
+        <th>Filtered</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for j in jobs %}
+        {% set pill_cls = {
+          'completed': 'pill-emerald',
+          'running':   'pill-cyan',
+          'cancelling':'pill-amber',
+          'queued':    'pill-amber',
+          'pending':   'pill-amber',
+          'pausing':   'pill-amber',
+          'paused':    'pill-zinc',
+          'cancelled': 'pill-zinc',
+          'rejected':  'pill-red',
+          'failed':    'pill-red',
+        }.get(j.status, 'pill-zinc') %}
+        <tr onclick="window.location='/job/{{ j.id }}'">
+          <td>
+            <div class="font-medium text-ink">{{ j.query }}</div>
+            <div class="text-xs text-muted mt-0.5">{{ j.list_name }}</div>
+          </td>
+          <td class="text-xs text-muted-2">
+            {% set states_list = j.states or [] %}
+            {% if states_list|length > 3 %}
+              {{ states_list[:3]|join(', ') }} <span class="text-muted">+{{ states_list|length - 3 }}</span>
+            {% else %}
+              {{ states_list|join(', ') }}
+            {% endif %}
+          </td>
+          <td class="text-right tabular-nums font-medium text-ink-2">{{ j.lead_count or 0 }}</td>
+          <td>
+            <span class="pill pill-dot {{ pill_cls }}">{{ j.status }}</span>
+            {% if j.error_message %}
+              <div class="text-[10px] text-red-600 mt-1 truncate max-w-[160px]" title="{{ j.error_message }}">⚠ {{ j.error_message[:40] }}</div>
+            {% endif %}
+          </td>
+          {% if current_user and current_user.role == 'admin' %}
+          <td class="text-xs text-muted-2">{{ j.requested_by or '—' }}</td>
+          {% endif %}
+          <td class="text-xs text-muted">{{ (j.created_at or '')[:16].replace('T', ' ') }}</td>
+          <td onclick="event.stopPropagation()">
+            {% if j.sheet_url %}
+              <a href="{{ j.sheet_url }}" target="_blank" class="btn-ghost text-accent-2 hover:text-accent">
+                Open
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-7 7M5 5h6v2H7v10h10v-4h2v6H5z"/>
+                </svg>
+              </a>
+            {% else %}<span class="text-muted-2 text-xs">—</span>{% endif %}
+          </td>
+          <td onclick="event.stopPropagation()">
+            {% if j.filtered_sheet_url %}
+              <a href="{{ j.filtered_sheet_url }}" target="_blank" class="btn-ghost text-emerald-700 hover:text-emerald-800">
+                Open
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-7 7M5 5h6v2H7v10h10v-4h2v6H5z"/>
+                </svg>
+              </a>
+            {% else %}<span class="text-muted-2 text-xs">—</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="px-6 py-16 text-center">
+    <div class="w-12 h-12 rounded-full bg-accent-soft mx-auto flex items-center justify-center mb-3">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="1.75">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 110-16 8 8 0 010 16z"/>
+      </svg>
+    </div>
+    <div class="text-sm font-medium text-ink">No searches yet</div>
+    <div class="text-xs text-muted mt-1">Run your first one to see it here.</div>
+    <a href="/?client={{ client_id }}" class="btn-primary mt-4">Start a search</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}
